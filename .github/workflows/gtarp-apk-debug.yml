@@ -28,6 +28,17 @@ jobs:
           git apply --check "$patch_file"
           git apply "$patch_file"
 
+      - name: Corrigir nomes de cabeçalhos para Linux
+        shell: bash
+        run: |
+          cpp=app/src/main/cpp/samp
+          test -f "$cpp/gui/samp_widgets/playertablist.h"
+          test -f "$cpp/game/rgba.h"
+          sed -i 's|^#include "samp_widgets/playerTabList\.h"$|#include "samp_widgets/playertablist.h"|' "$cpp/gui/gui.h"
+          sed -i 's|^#include "RGBA\.h"$|#include "rgba.h"|' "$cpp/game/rgba.cpp"
+          grep -Fx '#include "samp_widgets/playertablist.h"' "$cpp/gui/gui.h"
+          grep -Fx '#include "rgba.h"' "$cpp/game/rgba.cpp"
+
       - name: Configurar JDK 17
         uses: actions/setup-java@v5
         with:
@@ -51,3 +62,24 @@ jobs:
           bash ./gradlew --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee gradle-debug.log
           apk=app/build/outputs/apk/debug/GTA-2.11-debug.apk
           test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")
+          grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
+          grep -Fx "sdkVersion:'28'" <<< "$badging"
+
+      - name: Disponibilizar o APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: GtaRP-Cripto-debug-ARM64
+          path: app/build/outputs/apk/debug/GTA-2.11-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Disponibilizar o log em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: GtaRP-Cripto-log-de-build
+          path: gradle-debug.log
+          if-no-files-found: ignore
+          retention-days: 7
