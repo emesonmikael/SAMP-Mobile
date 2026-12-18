@@ -1,0 +1,80 @@
+name: GtaRP Cripto - Launcher separado
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gtarp-cripto-build]
+    paths: [.github/workflows/gtarp-launcher.yml, 'launcher/**']
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Preparar código do launcher
+        shell: bash
+        run: |
+          if [[ ! -f launcher/app/build.gradle.kts ]]; then
+            src="$RUNNER_TEMP/gtarp-launcher.zip"
+            curl -fsSL --retry 3 --proto '=https' -o "$src" 'https://storage.googleapis.com/runable-templates/cli-uploads%2FB7EzXLIU0cBkneY2tVfBAZlNWfSeFqOH%2FCyriHGwyAIQd25CeoU-lQ%2FGtaRP-Cripto-Launcher-codigo.zip'
+            printf '%s  %s\n' '2e8cec89dfabe3cb244f8154b9a7cfc94a4648d91d218f629deeff5be106e9df' "$src" | sha256sum -c -
+            unzip -q "$src"
+          fi
+          test -f launcher/app/src/main/AndroidManifest.xml
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar SDK 36
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null)
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > launcher/local.properties
+
+      - name: Compilar e verificar o launcher
+        shell: bash
+        run: |
+          bash launcher/gradlew -p launcher --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee gradle-launcher.log
+          apk=launcher/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")
+          grep -F "package: name='com.gtarpcripto.launcher'" <<< "$badging"
+          grep -Fx "sdkVersion:'28'" <<< "$badging"
+          grep -F "launchable-activity: name='com.gtarpcripto.launcher.MainActivity'" <<< "$badging"
+          entries=$(unzip -Z1 "$apk")
+          if grep -qE '^lib/.*\.so$' <<< "$entries"; then
+            echo 'O launcher não deve conter bibliotecas nativas.' >&2
+            exit 1
+          fi
+          cp "$apk" GtaRP-Cripto-Launcher-debug.apk
+
+      - name: Disponibilizar APK de teste
+        uses: actions/upload-artifact@v6
+        with:
+          name: GtaRP-Cripto-Launcher-debug
+          path: GtaRP-Cripto-Launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Disponibilizar log em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: GtaRP-Cripto-Launcher-log
+          path: gradle-launcher.log
+          if-no-files-found: ignore
+          retention-days: 7
