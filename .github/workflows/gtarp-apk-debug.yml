@@ -39,6 +39,18 @@ jobs:
           grep -Fx '#include "samp_widgets/playertablist.h"' "$cpp/gui/gui.h"
           grep -Fx '#include "rgba.h"' "$cpp/game/rgba.cpp"
 
+      - name: Evitar bibliotecas BASS duplicadas no APK
+        shell: bash
+        run: |
+          cmake_libs=app/src/main/cpp/samp/vendor/bass/libs/arm64-v8a
+          jni_libs=app/src/main/jniLibs/arm64-v8a
+          # O CMake ja inclui no APK as bibliotecas que usa na vinculacao.
+          for lib in libbass.so libbass_ssl.so; do
+            test -s "$cmake_libs/$lib"
+            test -s "$jni_libs/$lib"
+            rm -- "$jni_libs/$lib"
+          done
+
       - name: Configurar JDK 17
         uses: actions/setup-java@v5
         with:
@@ -66,6 +78,10 @@ jobs:
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")
           grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
           grep -Fx "sdkVersion:'28'" <<< "$badging"
+          entries=$(unzip -Z1 "$apk")
+          for lib in libGame.so libsamp.so libbass.so libbass_ssl.so; do
+            test "$(grep -Fxc "lib/arm64-v8a/$lib" <<< "$entries")" -eq 1
+          done
 
       - name: Disponibilizar o APK
         uses: actions/upload-artifact@v6
